@@ -5,7 +5,8 @@ This project is a starter implementation for five QloApps automated scenarios:
 - AT-QLO-02 Search rooms using valid dates
 - AT-QLO-03 Verify cart total calculation
 - AT-QLO-04 Create a room type
-- AT-QLO-05 Validate invalid checkout date
+- AT-QLO-05 Verify Personal Information Update with Invalid First Name
+
 
 ## 1. Requirements
 - Python 3.10+
