@@ -1,1 +1,12 @@
-/.env
+.env
+venv/
+__pycache__/
+.pytest_cache/
+*.pyc
+screenshots/*
+logs/*
+reports/*
+!screenshots/.gitkeep
+!logs/.gitkeep
+!reports/.gitkeep
+.venv/

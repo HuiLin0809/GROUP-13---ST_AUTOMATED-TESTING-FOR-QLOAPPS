@@ -1,0 +1,14 @@
+Development verification (19 December 2026)
+-------------------------------------------
+Six Python source files: syntax compilation successful.
+Literal locator references: all keys present in the supplied locator dictionary.
+Test-case definitions: all 12 EP and 11 Save variants unchanged, plus
+the original optional matching-password test = 24 intended pytest executions.
+Isolated fake-page checks: 3 sign-in redirect paths behaved as expected.
+Isolated fake-element checks: 4 error-message extraction cases behaved as expected.
+These checks are not Selenium browser tests.
+Pytest collection and live browser execution were not run for this version:
+Selenium and pytest were not installed; dependency installation was unavailable.
+The actual Windows localhost QloApps server and test credentials are unavailable.
+Execute the suite locally as described in README.md. Do not use these checks
+as QloApps PASS/FAIL evidence.
