@@ -40,16 +40,17 @@ def test_field_validation(driver, test_id, field, value, expected):
 
 # ----- Part 2: Decision Table Testing (TC-PIM-13) -----
 # R1–R5 are proposed numbering for the original blank columns.
-# The user confirmed title optional, DOB fully selected or fully empty,
-# and partial DOB invalid. Extra variants isolate conditions independently.
+# Social Title is mandatory: the normal UI permits Mr or Mrs only.
+# R3 (empty title) is not executable through the UI; test both valid titles
+# under R1 instead. DOB may be fully selected or fully empty; partial is invalid.
 SAVE_CASES = [
-    ("TC-PIM-13-R1", "valid", True),
+    ("TC-PIM-13-R1", "valid_mr", True),
+    ("TC-PIM-13-R1-Mrs", "valid_mrs", True),
     ("TC-PIM-13-R2-first_name", "first_name", False),
     ("TC-PIM-13-R2-last_name", "last_name", False),
     ("TC-PIM-13-R2-email", "email", False),
     ("TC-PIM-13-R2-phone", "phone", False),
     ("TC-PIM-13-R2-current_password", "current_password", False),
-    ("TC-PIM-13-R3-no_title", "no_title", False),
     ("TC-PIM-13-R4-partial_dob", "partial_dob", False),
     ("TC-PIM-13-R5-short_password", "short_password", False),
     ("TC-PIM-13-EX-empty_dob", "empty_dob", True),
@@ -59,21 +60,45 @@ SAVE_CASES = [
 def selected_title(driver):
     radios = driver.find_elements(*L["social_title"])
     assert radios, "Social Title radio locator not found; inspect locators.py"
-    return next((radio.get_attribute("value") for radio in radios if radio.is_selected()), None)
+    selected = [radio for radio in radios if radio.is_selected()]
+    assert len(selected) <= 1, "More than one Social Title is selected"
+    if not selected:
+        return None
+    radio = selected[0]
+    assert radio.get_attribute("id") in ("id_gender1", "id_gender2"), (
+        "Selected Social Title is neither Mr nor Mrs"
+    )
+    return radio.get_attribute("value")
 
-def select_title(driver):
-    if selected_title(driver) is None:
-        # Use the confirmed locator for Mr. when no title is selected.
-        radio = wait_present(driver, L["social_title_mr"])
+
+def select_title(driver, title=None):
+    """Keep an existing valid title, or explicitly select Mr/Mrs."""
+    if title is None and selected_title(driver) is not None:
+        return
+    title = title or "mr"
+    assert title in ("mr", "mrs"), "Social Title must be Mr or Mrs"
+    locator = L[f"social_title_{title}"]
+    radio = wait_present(driver, locator)
+    radio_id = radio.get_attribute("id")
+    expected_value = radio.get_attribute("value")
+
+    if not radio.is_selected():
         try:
             if radio.is_displayed():
                 radio.click()
             else:
-                click(driver, (By.CSS_SELECTOR, 'label[for="id_gender1"]'))
+                click(driver, (By.CSS_SELECTOR, f'label[for="{radio_id}"]'))
         except (ElementNotInteractableException, ElementClickInterceptedException):
-            # QloApps styles native radio inputs; their labels are clickable.
-            click(driver, (By.CSS_SELECTOR, 'label[for="id_gender1"]'))
-        assert selected_title(driver) == "1", "Title selection did not take effect"
+            # QloApps may hide native radio inputs behind clickable labels.
+            click(driver, (By.CSS_SELECTOR, f'label[for="{radio_id}"]'))
+
+    assert wait_present(driver, locator).is_selected(), (
+        f"Social Title {title} was not selected"
+    )
+    assert selected_title(driver) == expected_value, (
+        f"Exactly one Social Title ({title}) must be selected"
+    )
+
 
 def choose_dob(driver, mode):
     values = (15, 6, 2000) if mode == "valid" else (15, None, None) if mode == "partial" else (None, None, None)
@@ -113,140 +138,65 @@ def reopen_profile(driver):
     wait_visible(driver, L["first_name"])
     wait_visible(driver, L["profile_save"])
 
-@pytest.mark.parametrize(
-    "test_id, scenario, should_save",
-    SAVE_CASES,
-    ids=[row[0] for row in SAVE_CASES]
-)
+@pytest.mark.parametrize("test_id, scenario, should_save", SAVE_CASES,
+                         ids=[row[0] for row in SAVE_CASES])
 def test_save_personal_information(driver, test_id, scenario, should_save):
     password = required("CUSTOMER_PASSWORD")
-
-    # Login using an appropriate test account
-    if scenario == "no_title" and env("NO_TITLE_EMAIL") and env("NO_TITLE_PASSWORD"):
-        password = env("NO_TITLE_PASSWORD")
-        login_customer(driver, env("NO_TITLE_EMAIL"), password)
-    else:
-        login_customer(driver)
+    login_customer(driver)
 
     before = profile_values(driver)
-
-    # Social Title is mandatory
-    if scenario == "no_title":
-        if before["social_title"] is not None:
-            pytest.skip(
-                "BLOCKED: Cannot produce an empty Social Title "
-                "using the current test account."
-            )
-    else:
-        select_title(driver)
-
+    title = {"valid_mr": "mr", "valid_mrs": "mrs"}.get(scenario)
+    select_title(driver, title)
+    assert selected_title(driver) is not None, "Social Title is mandatory"
     fill_valid_profile(driver, password)
+    choose_dob(driver, "partial" if scenario == "partial_dob" else
+               "empty" if scenario == "empty_dob" else "valid")
 
-    choose_dob(
-        driver,
-        "partial" if scenario == "partial_dob" else
-        "empty" if scenario == "empty_dob" else
-        "valid"
-    )
-
-    # Change one condition only.
-    # Other fields contain valid data.
+    # Change one condition only. Other fields contain valid data.
     invalid_values = {
-        "first_name": "Ali123",
-        "last_name": "Ali123",
-        "email": "ali@",
-        "phone": "010",
+        "first_name": "Ali123", "last_name": "Ali123",
+        "email": "ali@", "phone": "010",
         "current_password": password + "Wrong",
     }
-
     if scenario in invalid_values:
-        enter_text(
-            driver,
-            L[scenario],
-            invalid_values[scenario],
-            blur=True
-        )
-
+        enter_text(driver, L[scenario], invalid_values[scenario], blur=True)
     elif scenario == "short_password":
         enter_text(driver, L["new_password"], "abc", blur=True)
         enter_text(driver, L["confirmation"], "abc", blur=True)
-
     elif scenario == "mismatch":
         enter_text(driver, L["new_password"], "abc123", blur=True)
         enter_text(driver, L["confirmation"], "xyz123", blur=True)
 
-    # Confirm Social Title is empty for the negative test
-    if scenario == "no_title":
-        assert selected_title(driver) is None, (
-            "Social Title must be empty before executing this test."
-        )
-
     attempted = profile_values(driver)
-
-    # Click Save
     click(driver, L["profile_save"])
-
     if should_save:
         try:
             wait_visible(driver, L["profile_success"])
         except TimeoutException:
-            pytest.fail(
-                f"{test_id}: expected success message after Save"
-            )
-
+            pytest.fail(f"{test_id}: expected success message after Save")
         take_screenshot(driver, test_id + "_SUCCESS_MESSAGE")
-
         reopen_profile(driver)
-
-        assert profile_values(driver) == attempted, (
-            f"{test_id}: the attempted profile data were not persisted"
-        )
-
-        log_step(
-            f"{test_id}: success message shown and updated data retained"
-        )
-
+        assert profile_values(driver) == attempted, f"{test_id}: the attempted profile data were not persisted"
+        log_step(f"{test_id}: success message shown and updated data retained")
     else:
         try:
             error_messages = wait_validation_messages(driver)
         except TimeoutException:
             take_screenshot(driver, test_id + "_UNEXPECTED_RESULT")
-
-            pytest.fail(
-                f"{test_id}: expected a validation error after Save"
-            )
-
+            pytest.fail(f"{test_id}: expected a validation error after Save")
         take_screenshot(driver, test_id + "_VALIDATION_ERROR")
-
-        log_step(
-            f"{test_id}: actual validation messages = {error_messages!r}"
-        )
-
-        # Verify the password mismatch error
+        log_step(f"{test_id}: actual validation messages = {error_messages!r}")
+        # This is the exact server message confirmed from your QloApps HTML.
+        # Other scenarios have no confirmed wording yet; do not invent it.
         if scenario == "mismatch":
             expected = "The password and confirmation do not match."
-
-            assert any(
-                expected in message for message in error_messages
-            ), (
-                f"{test_id}: expected {expected!r}, "
-                f"actual {error_messages!r}"
+            assert any(expected in message for message in error_messages), (
+                f"{test_id}: expected {expected!r}, actual {error_messages!r}"
             )
-
-        # Verify that invalid information was not saved
-        assert not visible(driver, L["profile_success"]), (
-            "Invalid profile was saved"
-        )
-
+        assert not visible(driver, L["profile_success"]), "Invalid profile was saved"
         reopen_profile(driver)
-
-        assert profile_values(driver) == before, (
-            f"{test_id}: profile changed despite invalid condition"
-        )
-
-        log_step(
-            f"{test_id}: error shown; persisted profile unchanged"
-        )
+        assert profile_values(driver) == before, f"{test_id}: profile changed despite invalid condition"
+        log_step(f"{test_id}: error shown; persisted profile unchanged")
 
 # Optional positive confirmation check: use a separate disposable account.
 # Intentionally changes that account's password; reset it manually before repeat.
